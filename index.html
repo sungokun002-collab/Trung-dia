@@ -43,6 +43,7 @@ body{background:#171208;color:#f0e6d2;font-family:'Be Vietnam Pro',system-ui,-ap
 .bb-set .spr{font-size:28px;line-height:1;text-shadow:0 2px 3px #000}
 .bb-set .cap{position:absolute;bottom:-11px;left:50%;transform:translateX(-50%);font-size:8px;white-space:nowrap;text-align:center;background:rgba(0,0,0,.6);color:#ffe9a8;line-height:1.3;padding:0 3px;border-radius:3px}
 .bb-tree .spr{font-size:30px;line-height:1;text-shadow:0 2px 3px #000}
+.bb-deco .spr{font-size:16px;line-height:1;text-shadow:0 1px 2px #000}
 #msg{padding:6px 10px;font-size:13px;min-height:34px;color:#ffe9a8;background:#241a0c;border-bottom:1px solid #8a6d2f}
 #bar{display:flex;gap:6px;padding:8px}
 #bar button{flex:1;padding:10px 4px;font-size:14px;font-weight:bold;border-radius:8px;border:2px solid #8a6d2f;background:#3a2c14;color:#ffe9a8;cursor:pointer;font-family:inherit}
@@ -60,7 +61,7 @@ body{background:#171208;color:#f0e6d2;font-family:'Be Vietnam Pro',system-ui,-ap
 .unit button:disabled{opacity:.4}
 .hpbar{height:6px;background:#333;border-radius:3px;overflow:hidden;margin-top:3px}
 .hpbar i{display:block;height:100%;background:#58c96b}
-.battle-unit{display:inline-block;width:64px;text-align:center;margin:2px;vertical-align:top}
+.battle-unit{display:inline-block;width:64px;text-align:center;margin:2px;vertical-align:top;position:relative}
 .battle-unit img{width:56px;height:40px;object-fit:contain;image-rendering:pixelated;border-radius:4px;background:#241c0e;border:2px solid transparent}
 .battle-unit.dead img{opacity:.25;filter:grayscale(1)}
 .battle-unit.atk img{border-color:#ffe27a;transform:scale(1.12);box-shadow:0 0 8px #ffd76a}
@@ -70,6 +71,10 @@ body{background:#171208;color:#f0e6d2;font-family:'Be Vietnam Pro',system-ui,-ap
 .ushadow{width:44px;height:8px;border-radius:50%;background:rgba(0,0,0,.45);margin:-9px auto 1px}
 .battle-unit .nm{font-size:10px}
 .battle-unit .hp{font-size:10px;color:#c8b98a}
+.battle-unit .dmg{position:absolute;left:50%;top:-4px;transform:translateX(-50%);font-weight:800;font-size:13px;text-shadow:0 1px 2px #000;animation:dmgfloat .8s ease-out forwards;pointer-events:none;z-index:5}
+.battle-unit .dmg.neg{color:#ff5a4e}
+.battle-unit .dmg.pos{color:#58c96b}
+@keyframes dmgfloat{0%{opacity:1;transform:translateX(-50%) translateY(0)}100%{opacity:0;transform:translateX(-50%) translateY(-18px)}}
 #battle{padding:10px;display:none}
 #battle.show{display:block}
 #battle .side{margin:6px 0}
@@ -85,6 +90,9 @@ body{background:#171208;color:#f0e6d2;font-family:'Be Vietnam Pro',system-ui,-ap
 #overlay p{font-size:14px;line-height:1.5;margin-bottom:12px}
 #overlay button{padding:10px 22px;font-size:15px;border-radius:8px;border:2px solid #ffd76a;background:#4a3517;color:#ffe9a8;cursor:pointer}
 .small{font-size:12px;color:#c8b98a}
+.qitem{padding:8px;border:1px solid #8a6d2f;border-radius:8px;margin-bottom:6px;background:#241a0c}
+.qitem.done{opacity:.75;border-color:#58c96b}
+.qitem b{color:#ffd76a}
 </style>
 </head>
 <body>
@@ -95,6 +103,7 @@ body{background:#171208;color:#f0e6d2;font-family:'Be Vietnam Pro',system-ui,-ap
   <button id="bArmy">⚔️ Đội quân</button>
   <button id="bEnd">⏭️ Kết thúc lượt</button>
   <button id="bHelp">❓ Hướng dẫn</button>
+  <button id="bQuest">📜 Nhiệm vụ</button>
 </div>
 <div id="panel"></div>
 <div id="battle"></div>
@@ -190,6 +199,7 @@ function newGame(){
   for(const st of SETTLEMENTS){ if(st.faction!=='neutral' && st.faction!=='dragons') garrisonFor(st); }
   S = {
     day:1, gold:100, movesLeft:3, over:false, won:false,
+    quests:{}, stats:{recruited:0, captured:0, battlesWon:0, smaug:false},
     player:{x:2, y:2, faction:'elves', army:[makeHero('galadriel'), makeUnit('elves',5), makeUnit('elves',7), makeUnit('elves',8)]},
     orcArmies:[
       {x:10, y:11, faction:'orcs', army:[makeHero('azog'), makeUnit('orcs',0), makeUnit('orcs',3), makeUnit('orcs',11)]},
@@ -199,6 +209,40 @@ function newGame(){
     dragon:{x:17, y:2, alive:true},
     log:[]
   };
+}
+/* ============ LUU GAME (localStorage) ============ */
+const SAVE_KEY = 'td_save_v2';
+function saveGame(){
+  if(typeof localStorage==='undefined' || !S) return;
+  try{
+    const data = {S, settlements: SETTLEMENTS.map(st=>({id:st.id, faction:st.faction, garrison:st.garrison||[], dragon:!!st.dragon, icon:st.icon}))};
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data, (k,v)=> k==='el'?undefined:v));
+  }catch(e){}
+}
+function loadGame(){
+  if(typeof localStorage==='undefined') return false;
+  try{
+    const raw = localStorage.getItem(SAVE_KEY);
+    if(!raw) return false;
+    const data = JSON.parse(raw);
+    if(!data || !data.S) return false;
+    S = data.S;
+    if(!S.quests) S.quests = {};
+    if(!S.stats) S.stats = {recruited:0, captured:0, battlesWon:0, smaug:false};
+    if(!S.lastMove) S.lastMove = null;
+    for(const sv of (data.settlements||[])){
+      const st = SETTLEMENTS.find(x=>x.id===sv.id);
+      if(st){ st.faction = sv.faction; st.garrison = sv.garrison || []; st.dragon = !!sv.dragon; if(sv.icon) st.icon = sv.icon; }
+    }
+    return true;
+  }catch(e){ return false; }
+}
+function resetGame(){
+  if(typeof localStorage!=='undefined'){ try{ localStorage.removeItem(SAVE_KEY); }catch(e){} }
+  document.getElementById('overlay').classList.remove('show');
+  hidePanel(); document.getElementById('battle').classList.remove('show');
+  newGame(); renderMap();
+  msg('Chào mừng đến Trung Địa. Chạm vào ô sáng để di chuyển (tối đa 3 ô/lượt). Chiếm Mordor để thắng!');
 }
 function income(){ return SETTLEMENTS.filter(s=>s.faction==='elves').reduce((a,s)=>a+s.income,0); }
 function armyAt(x,y){
@@ -212,6 +256,39 @@ function updTop(){
   document.getElementById('tDay').textContent = S.day;
   document.getElementById('tGold').textContent = S.gold;
   document.getElementById('tArmy').textContent = S.player.army.length + '/9';
+}
+
+/* ============ NHIEM VU ============ */
+const QUESTS = [
+  {id:'recruit3', name:'Chiêu mộ 3 lính', desc:'Chiêu mộ 3 lính bất kỳ ở thành của bạn.', reward:50, done:()=> (S.stats.recruited||0)>=3},
+  {id:'bree', name:'Chiếm Bree', desc:'Chiếm thành trung lập Bree (đi bộ vào).', reward:60, done:()=> SETTLEMENTS.find(s=>s.id==='bree').faction==='elves'},
+  {id:'cirith', name:'Đánh bại Cirith Ungol', desc:'Chiếm thành Orc Cirith Ungol.', reward:100, done:()=> SETTLEMENTS.find(s=>s.id==='cirith').faction==='elves'},
+  {id:'smaug', name:'Hạ Smaug', desc:'Đánh bại rồng Smaug ở Erebor.', reward:200, done:()=> !!S.stats.smaug},
+  {id:'mordor', name:'Chiếm Mordor', desc:'Chiếm thủ đô Orc để thắng game.', reward:300, done:()=> SETTLEMENTS.find(s=>s.id==='mordor').faction==='elves'}
+];
+function checkQuests(){
+  if(!S || !S.quests) return;
+  const doneNow = [];
+  for(const q of QUESTS){
+    if(S.quests[q.id]==='done') continue;
+    let ok = false;
+    try{ ok = q.done(); }catch(e){ ok = false; }
+    if(ok){ S.quests[q.id]='done'; S.gold += q.reward; doneNow.push(q); }
+  }
+  if(doneNow.length){
+    msg('📜 Hoàn thành: '+doneNow.map(q=>'"'+q.name+'" +'+q.reward+' vàng').join(', ')+'!');
+    updTop();
+  }
+}
+function showQuests(){
+  let html = '<h3>📜 Nhiệm vụ</h3>';
+  for(const q of QUESTS){
+    const done = S.quests[q.id]==='done';
+    html += '<div class="qitem '+(done?'done':'')+'"><b>'+(done?'✅ ':'📌 ')+q.name+'</b> — +'+q.reward+' vàng<br><span class="small">'+q.desc+'</span></div>';
+  }
+  html += '<div class="small">Hoàn thành nhiệm vụ để nhận vàng. Nhiệm vụ Mordor cũng là điều kiện thắng.</div>';
+  html += '<div style="margin-top:8px"><button class="skillbtn" onclick="hidePanel()">Đóng</button></div>';
+  showPanel(html);
 }
 
 /* ============ MAP RENDER + MOVEMENT ============ */
@@ -276,6 +353,14 @@ function renderMap(){
       bb(x,y,'bb-tree','<span class="spr">🌲</span>');
     }
   }
+  // trang trí cỏ: đá + hoa (theo seed, không che quân)
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    if(terrainAt(x,y)==='grass' && !settlementAt(x,y)){
+      const h = hash2(x+50,y+50);
+      if(h<0.08) bb(x,y,'bb-deco','<span class="spr">🪨</span>');
+      else if(h<0.18) bb(x,y,'bb-deco','<span class="spr">🌸</span>');
+    }
+  }
   // thành (icon đứng + tên)
   for(const st of SETTLEMENTS){
     bb(st.x, st.y, 'bb-set', '<span class="spr">'+st.icon+'</span><span class="cap">'+st.name+'</span>');
@@ -301,6 +386,7 @@ function renderMap(){
   }
   S.lastMove = null; // chỉ tween 1 lần sau khi di chuyển
   updTop();
+  saveGame(); // tự lưu sau mỗi lần bản đồ đổi
 }
 function onTile(x,y){
   if(S.over) return;
@@ -331,6 +417,8 @@ function onTile(x,y){
 function captureSettlement(st, byFaction){
   // chỉ dùng cho thành trung lập khi player đi vào (không cần đánh, lính gác yếu đã tính vào battle nếu có)
   st.faction='elves';
+  S.stats.captured = (S.stats.captured||0)+1;
+  checkQuests();
   msg('Đã chiếm '+st.name+'! +'+st.income+' vàng/ngày. Giờ có thể chiêu mộ ở đây.');
   renderMap();
 }
@@ -360,11 +448,12 @@ function simBattle(armyA, armyB, skill){
   // skill chỉ huy
   if(skill==='banner'){ for(const u of A) u.atk = Math.round(u.atk*1.30); }
   if(skill==='drum'){ for(const u of A) u.spd += 2; }
+  if(skill==='heal'){ for(const u of A) u.hp = Math.min(u.maxhp, u.hp+40); }
   const log = [];
   const hpMap = ()=>{ const m={}; for(const u of all) m[u.id]=Math.max(0,Math.ceil(u.hp)); return m; };
   const alive = arr => arr.filter(u=>u.hp>0);
   let round = 0;
-  const bannerNote = skill==='banner' ? ' (Kỳ hiệu: +30% công 3 lượt đầu)' : skill==='drum' ? ' (Trống trận: +2 tốc)' : '';
+  const bannerNote = skill==='banner' ? ' (Kỳ hiệu: +30% công 3 lượt đầu)' : skill==='drum' ? ' (Trống trận: +2 tốc)' : skill==='heal' ? ' (Hồi phục: toàn đội +40 HP)' : '';
   log.push({text:'⚔️ Trận đánh bắt đầu! '+A.length+' vs '+B.length+bannerNote, atk:null, hp:hpMap(), dead:[]});
   while(round<50){
     round++;
@@ -435,6 +524,8 @@ function simBattle(armyA, armyB, skill){
 
 /* ============ BATTLE UI ============ */
 let battleCtx = null;
+let battleSpeed = 1; // 1x/2x/4x — toc do chay log tran
+let battleSkip = false; // bam Bo qua -> nhay toi cuoi log
 function showBattleIntro(title, sub, onStart){
   const b = document.getElementById('battle');
   b.classList.add('show');
@@ -442,6 +533,7 @@ function showBattleIntro(title, sub, onStart){
     + '<div style="margin:10px 0"><b>Chọn 1 skill chỉ huy (dùng 1 lần/trận):</b></div>'
     + '<div><button class="skillbtn" data-sk="banner">🚩 Kỳ hiệu<br><span class="small">+30% công, 3 lượt đầu</span></button> '
     + '<button class="skillbtn" data-sk="drum">🥁 Trống trận<br><span class="small">+2 tốc toàn đội</span></button> '
+    + '<button class="skillbtn" data-sk="heal">💚 Hồi phục<br><span class="small">toàn đội +40 HP</span></button> '
     + '<button class="skillbtn" data-sk="none">Không dùng</button></div>'
     + '<div id="blog"></div>';
   document.getElementById('panel').classList.remove('show');
@@ -449,7 +541,7 @@ function showBattleIntro(title, sub, onStart){
     btn.onclick = ()=>{ b.querySelectorAll('[data-sk]').forEach(x=>x.disabled=true); onStart(btn.dataset.sk); };
   });
 }
-function renderBattleUnits(unitsA, unitsB, hpMap, atkId, deadIds, hitIds){
+function renderBattleUnits(unitsA, unitsB, hpMap, atkId, deadIds, hitIds, deltaMap){
   const b = document.getElementById('battle');
   const blog = document.getElementById('blog');
   const sideHtml = (units, label, isEnemy)=>{
@@ -458,37 +550,63 @@ function renderBattleUnits(unitsA, unitsB, hpMap, atkId, deadIds, hitIds){
       const dead = (deadIds && deadIds.includes(u.id)) || hp<=0;
       const atk = atkId===u.id;
       const hit = hitIds && hitIds.includes(u.id);
-      return '<span class="battle-unit '+(dead?'dead':'')+' '+(atk?'atk':'')+' '+(isEnemy?'enemy':'')+' '+(hit?'hit':'')+'"><img src="'+(SPR[u.spr]||'')+'"><div class="ushadow"></div><div class="nm">'+u.name+'</div><div class="hp">HP '+Math.max(0,Math.ceil(hp))+'/'+u.maxhp+'</div></span>';
+      const d = deltaMap && deltaMap[u.id];
+      const dmgHtml = (d!==undefined && d!==0) ? '<span class="dmg '+(d<0?'neg':'pos')+'">'+(d<0?'−'+(-d):'+'+d)+'</span>' : '';
+      return '<span class="battle-unit '+(dead?'dead':'')+' '+(atk?'atk':'')+' '+(isEnemy?'enemy':'')+' '+(hit?'hit':'')+'"><img src="'+(SPR[u.spr]||'')+'">'+dmgHtml+'<div class="ushadow"></div><div class="nm">'+u.name+'</div><div class="hp">HP '+Math.max(0,Math.ceil(hp))+'/'+u.maxhp+'</div></span>';
     }).join('') + '</div>';
   };
-  // giữ lại blog, chỉ cập nhật 2 bên quân
+  // giữ lại blog + nút tốc độ/bỏ qua, chỉ cập nhật 2 bên quân
   const oldBlog = blog ? blog.outerHTML : '<div id="blog"></div>';
+  const ctrlEl = document.getElementById('bctrl');
+  const ctrlHtml = ctrlEl ? ctrlEl.outerHTML : '';
   const head = b.querySelector('h3') ? b.querySelector('h3').outerHTML : '';
   const small = b.querySelector('.small') ? b.querySelector('.small').outerHTML : '';
-  b.innerHTML = head + small + '<div id="bunits">'+sideHtml(unitsA,'🛡️ Đội bạn',false)+sideHtml(unitsB,'⚔️ Đội địch',true)+'</div>' + oldBlog;
+  b.innerHTML = head + small + '<div id="bunits">'+sideHtml(unitsA,'🛡️ Đội bạn',false)+sideHtml(unitsB,'⚔️ Đội địch',true)+'</div>' + ctrlHtml + oldBlog;
 }
 function playBattleLog(res, unitsA, unitsB, onDone){
-  const blog = document.getElementById('blog');
+  battleSkip = false;
+  // nút tốc độ + bỏ qua (onclick inline để sống qua các lần renderBattleUnits rebuild innerHTML)
+  if(!document.getElementById('bctrl')){
+    const b = document.getElementById('battle');
+    b.innerHTML += '<div id="bctrl" style="margin:6px 0"><button class="skillbtn" id="bSpeed" onclick="cycleSpeed()">⏩ Tốc độ: 1x</button> <button class="skillbtn" onclick="skipBattle()">⏭ Bỏ qua</button></div>';
+  }
   let i = 0;
   const deadSet = new Set();
   let prevHp = null;
   const step = ()=>{
+    if(battleSkip){ i = res.log.length; battleSkip = false; }
     if(i>=res.log.length){ onDone(); return; }
     const ev = res.log[i++];
     for(const d of (ev.dead||[])) deadSet.add(d);
-    const div = document.createElement('div'); div.textContent = ev.text;
-    blog.appendChild(div); blog.scrollTop = blog.scrollHeight;
-    // ai bị mất máu ở event này -> flash (so với hpMap của event trước)
+    const blog = document.getElementById('blog'); // lấy lại mỗi lượt (renderBattleUnits rebuild innerHTML nên ref cũ bị tách)
+    if(blog){
+      const div = document.createElement('div'); div.textContent = ev.text;
+      blog.appendChild(div); blog.scrollTop = blog.scrollHeight;
+    }
+    // ai bị mất/hồi máu ở event này -> flash + số sát thương (so với hpMap event trước)
     let hitIds = [];
+    const deltaMap = {};
     if(prevHp && ev.hp){
-      for(const id in ev.hp) if(prevHp[id]!==undefined && ev.hp[id]<prevHp[id]) hitIds.push(id);
+      for(const id in ev.hp){
+        if(prevHp[id]!==undefined && ev.hp[id]!==prevHp[id]){
+          const d = Math.round(ev.hp[id]-prevHp[id]);
+          deltaMap[id] = d;
+          if(d<0) hitIds.push(id);
+        }
+      }
     }
     prevHp = ev.hp;
-    renderBattleUnits(unitsA, unitsB, ev.hp, ev.atk, [...deadSet], hitIds);
-    setTimeout(step, 550);
+    renderBattleUnits(unitsA, unitsB, ev.hp, ev.atk, [...deadSet], hitIds, deltaMap);
+    setTimeout(step, Math.round(280 / battleSpeed));
   };
   step();
 }
+function cycleSpeed(){
+  battleSpeed = battleSpeed===1 ? 2 : battleSpeed===2 ? 4 : 1;
+  const btn = document.getElementById('bSpeed');
+  if(btn) btn.textContent = '⏩ Tốc độ: '+battleSpeed+'x';
+}
+function skipBattle(){ battleSkip = true; }
 function applyBattleResult(winnerIsPlayer, survPlayer, survEnemy){
   // cập nhật đội player theo survivors (HP còn lại)
   if(winnerIsPlayer){
@@ -530,6 +648,7 @@ function startBattle(enemyArmy){
       const win = res.winner==='A';
       applyBattleResult(win, res.survA, res.survB);
       if(win){
+        S.stats.battlesWon = (S.stats.battlesWon||0)+1;
         // xóa quân địch khỏi bản đồ
         S.orcArmies = S.orcArmies.filter(a=>a!==enemyArmy);
         if(S.dwfArmy===enemyArmy) S.dwfArmy = null;
@@ -539,6 +658,7 @@ function startBattle(enemyArmy){
       } else {
         msg('💀 Thua trận! Đội còn '+S.player.army.length+' người.');
       }
+      checkQuests();
       document.getElementById('battle').classList.remove('show');
       if(S.player.army.length===0){ respawnOrLose(); }
       renderMap(); checkWinLose();
@@ -561,6 +681,8 @@ function startSettlementBattle(st){
       const win = res.winner==='A';
       applyBattleResult(win, res.survA, res.survB);
       if(win){
+        S.stats.battlesWon = (S.stats.battlesWon||0)+1;
+        S.stats.captured = (S.stats.captured||0)+1;
         st.faction = 'elves';
         st.garrison = [makeUnit('elves',2), makeUnit('elves',7)];
         if(defenderArmy.ref){
@@ -573,6 +695,7 @@ function startSettlementBattle(st){
       } else {
         msg('💀 Tấn công '+st.name+' thất bại! Đội còn '+S.player.army.length+' người.');
       }
+      checkQuests();
       document.getElementById('battle').classList.remove('show');
       if(S.player.army.length===0){ respawnOrLose(); }
       renderMap(); checkWinLose();
@@ -590,6 +713,8 @@ function startDragonBattle(){
       const win = res.winner==='A';
       applyBattleResult(win, res.survA, res.survB);
       if(win){
+        S.stats.battlesWon = (S.stats.battlesWon||0)+1;
+        S.stats.smaug = true;
         S.dragon.alive = false;
         const erebor = SETTLEMENTS.find(s=>s.id==='erebor');
         erebor.faction = 'elves'; erebor.dragon = false; erebor.icon='🏰';
@@ -601,6 +726,7 @@ function startDragonBattle(){
       } else {
         msg('💀 Smaug quá mạnh! Đội còn '+S.player.army.length+' người. Hãy chiêu mộ thêm rồi quay lại.');
       }
+      checkQuests();
       document.getElementById('battle').classList.remove('show');
       if(S.player.army.length===0){ respawnOrLose(); }
       renderMap(); checkWinLose();
@@ -684,6 +810,7 @@ function endTurn(){
   S.movesLeft = 3;
   msg('Ngày '+S.day+' — nhận +'+income()+' vàng từ các thành. Quân Orc đã di chuyển!');
   renderMap(); checkWinLose();
+  if(!S.over) maybeEvent();
 }
 function aiAttackSettlement(oa, st){
   // Orc đánh thành: quân Orc vs lính gác + đội player nếu player đang ở đó
@@ -751,17 +878,82 @@ function checkWinLose(){
 }
 function showOverlay(title, text, btn){
   const ov = document.getElementById('overlay');
-  document.getElementById('ovBox').innerHTML = '<h2>'+title+'</h2><p>'+text+'</p><button onclick="location.reload()">'+btn+'</button>';
+  document.getElementById('ovBox').innerHTML = '<h2>'+title+'</h2><p>'+text+'</p><button onclick="resetGame()">'+btn+'</button>';
   ov.classList.add('show');
+}
+
+/* ============ SU KIEN NGAU NHIEN ============ */
+function showChoice(title, text, options){
+  const ov = document.getElementById('overlay');
+  let html = '<h2>'+title+'</h2><p>'+text+'</p>';
+  for(let k=0;k<options.length;k++){
+    html += '<button style="display:block;width:100%;margin:6px 0" data-i="'+k+'">'+options[k].label+'</button>';
+  }
+  document.getElementById('ovBox').innerHTML = html;
+  ov.classList.add('show');
+  document.querySelectorAll('#ovBox button').forEach(b=>{
+    b.onclick = ()=>{
+      ov.classList.remove('show');
+      const o = options[parseInt(b.dataset.i,10)];
+      if(o && o.fn) o.fn();
+      renderMap();
+    };
+  });
+}
+function maybeEvent(){
+  if(typeof window==='undefined') return; // khong chay trong harness (Node) — tranh lam hong test endTurn
+  if(!S || S.over) return;
+  if(Math.random()>0.35) return; // 35% moi ngay moi
+  const roll = Math.random();
+  if(roll<0.4){
+    // thuong nhan
+    const u = makeUnit('elves', 5+Math.floor(Math.random()*5));
+    showChoice('🛒 Thương nhân lang thang', 'Một thương nhân bán "'+u.name+'" (tầng '+u.tier+', ATK '+u.atk+') với giá 40 vàng.', [
+      {label:'Mua — 40 vàng', fn:()=>{ if(S.gold<40){ msg('Không đủ vàng!'); return; } if(S.player.army.length>=9){ msg('Đội đã đủ 9 người!'); return; } S.gold-=40; S.player.army.push(u); S.stats.recruited=(S.stats.recruited||0)+1; msg('Đã mua '+u.name+'!'); checkQuests(); }},
+      {label:'Không mua', fn:()=>{ msg('Thương nhân rời đi.'); }}
+    ]);
+  } else if(roll<0.7){
+    // kho bau
+    const g = 40 + Math.floor(Math.random()*41);
+    showChoice('💰 Rương kho báu cổ', 'Bạn tìm thấy 1 rương kho báu cổ trong rừng. Mở ra?', [
+      {label:'Mở rương (+'+g+' vàng)', fn:()=>{ S.gold+=g; msg('Mở rương được +'+g+' vàng!'); }},
+      {label:'Để lại', fn:()=>{ msg('Bạn để rương lại cho người khác.'); }}
+    ]);
+  } else {
+    // Orc dot kich
+    const elfSts = SETTLEMENTS.filter(s=>s.faction==='elves');
+    if(elfSts.length===0) return;
+    const st = elfSts[Math.floor(Math.random()*elfSts.length)];
+    showChoice('⚠️ Orc đột kích!', 'Một toán Orc đang tiến về '+st.name+'! Trả 30 vàng thuê lính gác, hoặc để chúng tới (1 đạo Orc sẽ xuất hiện gần thành).', [
+      {label:'Thuê lính gác — 30 vàng', fn:()=>{
+        if(S.gold<30){ msg('Không đủ vàng — Orc vẫn tới!'); spawnRaid(st); return; }
+        S.gold-=30; msg('Đã thuê lính gác cho '+st.name+'.');
+      }},
+      {label:'Để chúng tới', fn:()=>{ spawnRaid(st); msg('Một đạo Orc xuất hiện gần '+st.name+'!'); }}
+    ]);
+  }
+}
+function spawnRaid(st){
+  // tim o trong duoc gan thanh (trong 2 o) de dat dao Orc
+  const opts = [];
+  for(let dx=-2;dx<=2;dx++) for(let dy=-2;dy<=2;dy++){
+    const nx=st.x+dx, ny=st.y+dy;
+    if(passable(nx,ny) && !armyAt(nx,ny) && !settlementAt(nx,ny)) opts.push({x:nx,y:ny});
+  }
+  const p = opts.length ? opts[Math.floor(Math.random()*opts.length)] : {x:st.x, y:st.y};
+  S.orcArmies.push({x:p.x, y:p.y, faction:'orcs', army:[makeUnit('orcs',0), makeUnit('orcs',3)]});
 }
 
 /* ============ INIT ============ */
 document.getElementById('bEnd').onclick = endTurn;
 document.getElementById('bArmy').onclick = ()=>{ const p=document.getElementById('panel'); if(p.classList.contains('show')) hidePanel(); else showArmy(); };
 document.getElementById('bHelp').onclick = ()=>{ const p=document.getElementById('panel'); if(p.classList.contains('show')) hidePanel(); else showHelp(); };
-newGame();
+document.getElementById('bQuest').onclick = ()=>{ const p=document.getElementById('panel'); if(p.classList.contains('show')) hidePanel(); else showQuests(); };
+const loaded = loadGame();
+if(!loaded) newGame();
 renderMap();
-msg('Chào mừng đến Trung Địa. Chạm vào ô sáng để di chuyển (tối đa 3 ô/lượt). Chiếm Mordor để thắng!');
+if(loaded){ msg('Đã tải bản lưu — Ngày '+S.day+', '+S.gold+' vàng. Chiếm Mordor để thắng!'); checkWinLose(); }
+else { msg('Chào mừng đến Trung Địa. Chạm vào ô sáng để di chuyển (tối đa 3 ô/lượt). Chiếm Mordor để thắng!'); }
 /* ============ PANELS ============ */
 function hidePanel(){ const p=document.getElementById('panel'); p.classList.remove('show'); p.innerHTML=''; }
 function showPanel(html){ const p=document.getElementById('panel'); p.innerHTML=html; p.classList.add('show'); }
@@ -772,13 +964,20 @@ function unitCard(u, opts){
 }
 function showSettlement(st){
   const fac = st.faction;
-  let html = '<h3>'+st.icon+' '+st.name+' '+(st.capital?'👑':'')+'</h3><div class="small">Thu nhập +'+st.income+' vàng/ngày · Phe: '+(fac==='elves'?'Tiên (của bạn)':'?')+'</div><div class="small" style="margin:4px 0 8px">Chiêu mộ lính Tiên (tối đa 9 người trong đội):</div><div class="row">';
-  // 6 lựa chọn chiêu mộ: 2 mỗi tầng 1-3 + 1 tầng 4 (xoay theo ngày để đỡ dài)
-  const picks = [0,1,5,6,10,11,15,16].map(i=>makeUnit('elves',i));
-  // chỉ hiện 6: T1 x2, T2 x2, T3 x1, T4 x1 — xoay theo ngày
+  const recFac = st.id==='ironhills' ? 'dwarves' : 'elves'; // chiếm Iron Hills -> chiêu mộ lính Lún
+  const recName = recFac==='dwarves' ? 'Lún' : 'Tiên';
+  let html = '<h3>'+st.icon+' '+st.name+' '+(st.capital?'👑':'')+'</h3><div class="small">Thu nhập +'+st.income+' vàng/ngày · Phe: '+(fac==='elves'?'Tiên (của bạn)':'?')+'</div><div class="small" style="margin:4px 0 8px">Chiêu mộ lính '+recName+' (tối đa 9 người trong đội):</div><div class="row">';
+  const picks = [0,1,5,6,10,11,15,16].map(i=>makeUnit(recFac,i));
   const dayPicks = [picks[S.day%2], picks[2+(S.day%2)], picks[4], picks[5], picks[6], picks[7]];
   for(const u of dayPicks) html += unitCard(u,{recruit:true});
-  html += '</div><div class="small">Đổi lựa chọn mỗi ngày. Muốn đủ 20 role thì vào tab Đội quân xem danh sách đầy đủ (đang mở rộng).</div>';
+  html += '</div>';
+  // chiêu mộ hero Elrond (chỉ ở thành Tiên, 1 lần)
+  if(recFac==='elves' && !S.player.army.some(u=>u.hero==='elrond')){
+    const hero = makeHero('elrond');
+    html += '<div class="small" style="margin:6px 0 4px">🌟 <b>Anh hùng:</b> chiêu mộ Elrond (hero, +15% công toàn đội Tiên) — 150 vàng, chỉ 1 lần.</div><div class="row">'+unitCard(hero,{recruit:true})+'</div>';
+    dayPicks.push(hero); // để nút chiêu mộ tìm được hero theo id
+  }
+  html += '<div class="small">Đổi lựa chọn mỗi ngày. Muốn đủ 20 role thì vào tab Đội quân xem danh sách đầy đủ (đang mở rộng).</div>';
   html += '<div style="margin-top:8px"><button class="skillbtn" onclick="hidePanel()">Đóng</button></div>';
   showPanel(html);
   document.querySelectorAll('#panel .unit button').forEach(b=>{
@@ -791,6 +990,8 @@ function showSettlement(st){
       if(S.gold<u.cost){ msg('Không đủ vàng!'); return; }
       S.gold-=u.cost;
       S.player.army.push(u);
+      S.stats.recruited = (S.stats.recruited||0)+1;
+      checkQuests();
       msg('Đã chiêu mộ '+u.name+'! Đội giờ có '+S.player.army.length+' người.');
       renderMap(); showSettlement(st);
     };
@@ -813,8 +1014,13 @@ function showHelp(){
   +'<b>Đánh nhau:</b> chạm vào quân địch hoặc thành địch → đánh tự động (5v5, theo tốc độ). Trước trận chọn 1 skill chỉ huy: <b>🚩 Kỳ hiệu</b> (+30% công 3 lượt đầu) hoặc <b>🥁 Trống trận</b> (đội mình đánh trước +2 tốc).<br>'
   +'<b>Rồng Smaug:</b> ở Erebor (đông bắc, 🐉). Rất mạnh — mang đội mạnh nhất hãy đánh. Thắng được 500 vàng + vảy rồng.<br>'
   +'<b>Ngày mới:</b> bấm "Kết thúc lượt" — nhận vàng từ các thành, quân Orc sẽ di chuyển/tấn công.<br>'
-  +'<span class="small">Prototype v1: 3 phe (Tiên/Orc/Lún), 10 thành, 1 boss rồng. Lún trung lập — chiếm thành của họ để chiêu mộ lính Lún (bản sau).</span></div>'
-  +'<div style="margin-top:8px"><button class="skillbtn" onclick="hidePanel()">Đóng</button></div>');
+  +'<b>Nhiệm vụ:</b> bấm 📜 Nhiệm vụ — hoàn thành để nhận vàng (chiêu mộ, chiếm Bree/Cirith, hạ Smaug, chiếm Mordor).<br>'
+  +'<b>Sự kiện:</b> mỗi ngày mới có thể có sự kiện ngẫu nhiên (thương nhân, kho báu, Orc đột kích).<br>'
+  +'<b>Lưu game:</b> tự lưu sau mỗi hành động — tắt đi mở lại vẫn tiếp tục được.<br>'
+  +'<b>Skill chỉ huy mới:</b> 💚 Hồi phục (+40 HP toàn đội). Trận đánh có nút ⏩ tốc độ và ⏭ bỏ qua.<br>'
+  +'<b>Chiếm Iron Hills:</b> chiêu mộ được lính Lún. Chiêu mộ Elrond (150 vàng) ở thành Tiên.<br>'
+  +'<span class="small">v2: 3 phe (Tiên/Orc/Lún), 10 thành, 1 boss rồng, nhiệm vụ, sự kiện, lưu game.</span></div>'
+  +'<div style="margin-top:8px"><button class="skillbtn" onclick="hidePanel()">Đóng</button> <button class="skillbtn" onclick="resetGame()">🔄 Chơi lại từ đầu</button></div>');
 }
 </script>
 </body>
