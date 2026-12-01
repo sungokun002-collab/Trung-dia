@@ -38,6 +38,8 @@ body{background:#171208;color:#f0e6d2;font-family:'Be Vietnam Pro',system-ui,-ap
 .bb-army.orc{border-color:#ff6b5e}
 .bb-army.dwf{border-color:#7ab8ff}
 .bb-army.dragon{border-color:#ffb347}
+.bb-army.wraith{border-color:#b388ff}
+.bb-army.wraith .spr{filter:grayscale(.7) brightness(1.25);opacity:.9}
 .bb-army.arrive .spr{animation:arrive .32s ease-out}
 @keyframes arrive{from{transform:translateX(-50%) translate(calc(var(--dx,0)*-30px),calc(var(--dy,0)*-30px));opacity:.55}to{transform:translateX(-50%) translate(0,0);opacity:1}}
 .bb-set .spr{font-size:28px;line-height:1;text-shadow:0 2px 3px #000}
@@ -66,6 +68,7 @@ body{background:#171208;color:#f0e6d2;font-family:'Be Vietnam Pro',system-ui,-ap
 .battle-unit.dead img{opacity:.25;filter:grayscale(1)}
 .battle-unit.atk img{border-color:#ffe27a;transform:scale(1.12);box-shadow:0 0 8px #ffd76a}
 .battle-unit.enemy img{border-color:#e5534b}
+.battle-unit.wraith img{border-color:#b388ff;filter:grayscale(.7) brightness(1.25)}
 .battle-unit.hit img{animation:hitflash .45s ease-out}
 @keyframes hitflash{0%{opacity:.25}30%{opacity:1}60%{opacity:.5}100%{opacity:1}}
 .ushadow{width:44px;height:8px;border-radius:50%;background:rgba(0,0,0,.45);margin:-9px auto 1px}
@@ -162,6 +165,39 @@ function makeDragon(){
   return {id:'dragon_smaug', name:'Smaug', faction:'dragons', tier:6, kind:'dragon', hp:DRAGON.hp, maxhp:DRAGON.hp, atk:DRAGON.atk, spd:DRAGON.spd, cost:0, lvl:1, xp:0, spr:DRAGON.spr};
 }
 
+/* ============ VONG HON (dinh: Chet Thanh Vong Hon) ============ */
+function wraithAt(x,y){ return (S.wraiths||[]).find(w=>w.x===x&&w.y===y) || null; }
+function makeWraith(heroKey){
+  const h = HEROES[heroKey];
+  if(!h) return null;
+  const hp = Math.round(h.hp*1.5), atk = Math.round(h.atk*1.2);
+  return {id:'wraith_'+heroKey+'_'+Math.random().toString(36).slice(2,7), name:'Vong Hồn '+h.name, faction:'wraiths', tier:5, kind:'wraith', hp, maxhp:hp, atk, spd:h.spd, cost:0, lvl:1, xp:0, spr:h.spr, hero:heroKey, passive:null, desc:'Hồn ma của '+h.name+' — đánh bại để siêu độ.'};
+}
+function spawnWraith(heroKey, x, y){
+  if(!S.wraiths) S.wraiths = [];
+  if(S.wraiths.length>=3){
+    const old = S.wraiths.shift(); // tối đa 3 Vong Hồn — cái cũ nhất tan biến
+    msg('👻 Vong Hồn '+old.heroName+' đã tan biến vào hư không...');
+  }
+  const w = makeWraith(heroKey);
+  if(!w) return;
+  let px=x, py=y;
+  if(!passable(px,py) || armyAt(px,py) || settlementAt(px,py) || wraithAt(px,py)){
+    const opts=[];
+    for(let dx=-2;dx<=2;dx++) for(let dy=-2;dy<=2;dy++){
+      const nx=x+dx, ny=y+dy;
+      if(passable(nx,ny) && !armyAt(nx,ny) && !settlementAt(nx,ny) && !wraithAt(nx,ny)) opts.push({x:nx,y:ny});
+    }
+    if(opts.length){ const p=opts[Math.floor(Math.random()*opts.length)]; px=p.x; py=p.y; }
+    else { return; }
+  }
+  S.wraiths.push({x:px, y:py, faction:'wraiths', heroKey, heroName:HEROES[heroKey].name, army:[w]});
+  msg('👻 Vong Hồn '+HEROES[heroKey].name+' đã xuất hiện! Nó lang thang tìm người đã giết mình...');
+}
+function spawnWraithsForDeadKeys(deadKeys, x, y){
+  for(const k of (deadKeys||[])) spawnWraith(k, x, y);
+}
+
 /* ============ MAP (20x14) ============ */
 const W=20, H=14;
 function terrainAt(x,y){
@@ -199,7 +235,7 @@ function newGame(){
   for(const st of SETTLEMENTS){ if(st.faction!=='neutral' && st.faction!=='dragons') garrisonFor(st); }
   S = {
     day:1, gold:100, movesLeft:3, over:false, won:false,
-    quests:{}, stats:{recruited:0, captured:0, battlesWon:0, smaug:false},
+    quests:{}, stats:{recruited:0, captured:0, battlesWon:0, smaug:false, wraithsRest:0},
     player:{x:2, y:2, faction:'elves', army:[makeHero('galadriel'), makeUnit('elves',5), makeUnit('elves',7), makeUnit('elves',8)]},
     orcArmies:[
       {x:10, y:11, faction:'orcs', army:[makeHero('azog'), makeUnit('orcs',0), makeUnit('orcs',3), makeUnit('orcs',11)]},
@@ -207,6 +243,7 @@ function newGame(){
     ],
     dwfArmy:{x:15, y:4, faction:'dwarves', army:[makeHero('gimli'), makeUnit('dwarves',0), makeUnit('dwarves',3), makeUnit('dwarves',10)]},
     dragon:{x:17, y:2, alive:true},
+    wraiths:[],
     log:[]
   };
 }
@@ -228,7 +265,9 @@ function loadGame(){
     if(!data || !data.S) return false;
     S = data.S;
     if(!S.quests) S.quests = {};
-    if(!S.stats) S.stats = {recruited:0, captured:0, battlesWon:0, smaug:false};
+    if(!S.stats) S.stats = {recruited:0, captured:0, battlesWon:0, smaug:false, wraithsRest:0};
+    if(!S.wraiths) S.wraiths = [];
+    if(S.stats.wraithsRest===undefined) S.stats.wraithsRest = 0;
     if(!S.lastMove) S.lastMove = null;
     for(const sv of (data.settlements||[])){
       const st = SETTLEMENTS.find(x=>x.id===sv.id);
@@ -264,7 +303,8 @@ const QUESTS = [
   {id:'bree', name:'Chiếm Bree', desc:'Chiếm thành trung lập Bree (đi bộ vào).', reward:60, done:()=> SETTLEMENTS.find(s=>s.id==='bree').faction==='elves'},
   {id:'cirith', name:'Đánh bại Cirith Ungol', desc:'Chiếm thành Orc Cirith Ungol.', reward:100, done:()=> SETTLEMENTS.find(s=>s.id==='cirith').faction==='elves'},
   {id:'smaug', name:'Hạ Smaug', desc:'Đánh bại rồng Smaug ở Erebor.', reward:200, done:()=> !!S.stats.smaug},
-  {id:'mordor', name:'Chiếm Mordor', desc:'Chiếm thủ đô Orc để thắng game.', reward:300, done:()=> SETTLEMENTS.find(s=>s.id==='mordor').faction==='elves'}
+  {id:'mordor', name:'Chiếm Mordor', desc:'Chiếm thủ đô Orc để thắng game.', reward:300, done:()=> SETTLEMENTS.find(s=>s.id==='mordor').faction==='elves'},
+  {id:'wraith1', name:'Siêu độ 1 Vong Hồn', desc:'Đánh bại 1 Vong Hồn (tướng đã chết quay lại) để siêu độ cho họ.', reward:100, done:()=> (S.stats.wraithsRest||0)>=1}
 ];
 function checkQuests(){
   if(!S || !S.quests) return;
@@ -330,7 +370,7 @@ function renderMap(){
       if(st.faction==='dragons') d.style.boxShadow='inset 0 0 0 2px #ffb347,0 4px 0 rgba(0,0,0,.35)';
     }
     // ô di chuyển được (trong tầm 3 ô, đi được)
-    if(!S.over && S.movesLeft>0 && dist(S.player,{x,y})<=S.movesLeft && dist(S.player,{x,y})>0 && passable(x,y) && !armyAt(x,y)){
+    if(!S.over && S.movesLeft>0 && dist(S.player,{x,y})<=S.movesLeft && dist(S.player,{x,y})>0 && passable(x,y) && !armyAt(x,y) && !wraithAt(x,y)){
       d.classList.add('reach');
     }
     if(S.player.x===x&&S.player.y===y) d.classList.add('sel');
@@ -381,6 +421,11 @@ function renderMap(){
   armyBb(S.player, true);
   for(const a of S.orcArmies) armyBb(a, false);
   if(S.dwfArmy) armyBb(S.dwfArmy, false);
+  // Vong Hồn (tướng đã chết quay lại, sprite hero gốc nhưng ám ma)
+  for(const w of (S.wraiths||[])){
+    const u0 = w.army[0];
+    bb(w.x, w.y, 'bb-army wraith', '<img class="spr" src="'+(SPR[u0.spr]||'')+'" alt="">');
+  }
   if(S.dragon.alive && !settlementAt(S.dragon.x,S.dragon.y)){
     bb(S.dragon.x, S.dragon.y, 'bb-army dragon', '<img class="spr" src="'+(SPR['boss_smaug']||'')+'" alt="">');
   }
@@ -390,6 +435,8 @@ function renderMap(){
 }
 function onTile(x,y){
   if(S.over) return;
+  const wr = wraithAt(x,y);
+  if(wr){ startWraithBattle(wr); return; }
   const st = settlementAt(x,y);
   const army = armyAt(x,y);
   // chạm vào quân địch / thành địch / rồng -> đánh
@@ -519,7 +566,9 @@ function simBattle(armyA, armyB, skill){
     winner = hpA>=hpB ? 'A' : 'B';
   }
   log.push({text: winner==='A' ? '🏆 Phe bạn thắng!' : '💀 Phe địch thắng!', atk:null, hp:hpMap(), dead:[]});
-  return {winner, log, turns:round, survA: alive(A), survB: alive(B)};
+  const deadHeroKeysA = A.filter(u=>u.kind==='hero' && u.hp<=0).map(u=>u.hero);
+  const deadHeroKeysB = B.filter(u=>u.kind==='hero' && u.hp<=0).map(u=>u.hero);
+  return {winner, log, turns:round, survA: alive(A), survB: alive(B), deadHeroKeysA, deadHeroKeysB};
 }
 
 /* ============ BATTLE UI ============ */
@@ -552,7 +601,7 @@ function renderBattleUnits(unitsA, unitsB, hpMap, atkId, deadIds, hitIds, deltaM
       const hit = hitIds && hitIds.includes(u.id);
       const d = deltaMap && deltaMap[u.id];
       const dmgHtml = (d!==undefined && d!==0) ? '<span class="dmg '+(d<0?'neg':'pos')+'">'+(d<0?'−'+(-d):'+'+d)+'</span>' : '';
-      return '<span class="battle-unit '+(dead?'dead':'')+' '+(atk?'atk':'')+' '+(isEnemy?'enemy':'')+' '+(hit?'hit':'')+'"><img src="'+(SPR[u.spr]||'')+'">'+dmgHtml+'<div class="ushadow"></div><div class="nm">'+u.name+'</div><div class="hp">HP '+Math.max(0,Math.ceil(hp))+'/'+u.maxhp+'</div></span>';
+      return '<span class="battle-unit '+(dead?'dead':'')+' '+(atk?'atk':'')+' '+(isEnemy?'enemy':'')+' '+(hit?'hit':'')+' '+(u.kind==='wraith'?'wraith':'')+'"><img src="'+(SPR[u.spr]||'')+'">'+dmgHtml+'<div class="ushadow"></div><div class="nm">'+u.name+'</div><div class="hp">HP '+Math.max(0,Math.ceil(hp))+'/'+u.maxhp+'</div></span>';
     }).join('') + '</div>';
   };
   // giữ lại blog + nút tốc độ/bỏ qua, chỉ cập nhật 2 bên quân
@@ -658,6 +707,9 @@ function startBattle(enemyArmy){
       } else {
         msg('💀 Thua trận! Đội còn '+S.player.army.length+' người.');
       }
+      // tướng chết trong trận -> thành Vong Hồn
+      spawnWraithsForDeadKeys(res.deadHeroKeysA, S.player.x, S.player.y);
+      spawnWraithsForDeadKeys(res.deadHeroKeysB, enemyArmy.x, enemyArmy.y);
       checkQuests();
       document.getElementById('battle').classList.remove('show');
       if(S.player.army.length===0){ respawnOrLose(); }
@@ -695,6 +747,9 @@ function startSettlementBattle(st){
       } else {
         msg('💀 Tấn công '+st.name+' thất bại! Đội còn '+S.player.army.length+' người.');
       }
+      // tướng chết trong trận -> thành Vong Hồn
+      spawnWraithsForDeadKeys(res.deadHeroKeysA, S.player.x, S.player.y);
+      spawnWraithsForDeadKeys(res.deadHeroKeysB, st.x, st.y);
       checkQuests();
       document.getElementById('battle').classList.remove('show');
       if(S.player.army.length===0){ respawnOrLose(); }
@@ -726,6 +781,45 @@ function startDragonBattle(){
       } else {
         msg('💀 Smaug quá mạnh! Đội còn '+S.player.army.length+' người. Hãy chiêu mộ thêm rồi quay lại.');
       }
+      // tướng player chết khi đánh rồng -> thành Vong Hồn
+      spawnWraithsForDeadKeys(res.deadHeroKeysA, S.player.x, S.player.y);
+      checkQuests();
+      document.getElementById('battle').classList.remove('show');
+      if(S.player.army.length===0){ respawnOrLose(); }
+      renderMap(); checkWinLose();
+    });
+  });
+}
+function startWraithBattle(w){
+  if(S.over) return;
+  const wu = w.army[0];
+  showBattleIntro('👻 '+wu.name, 'Vong Hồn của '+w.heroName+' — đánh bại để siêu độ! Thắng: +100 vàng, đội hồi 30 HP'+(S.player.army.some(u=>u.hero==='galadriel')?' (Galadriel ở đây: +200 vàng, hồi đầy)':'')+(w.heroKey==='galadriel'?' — Đánh bại Vong Hồn Galadriel để đưa cô ấy trở lại đội!':''), (skill)=>{
+    const res = simBattle(S.player.army, w.army, skill);
+    const sortDisp = arr => [...arr.filter(u=>u.kind==='hero'), ...arr.filter(u=>u.kind!=='hero')].slice(0,5);
+    renderBattleUnits(sortDisp(S.player.army.slice(0,5)), sortDisp(w.army.slice(0,5)), null, null, []);
+    playBattleLog(res, sortDisp(S.player.army.slice(0,5)), sortDisp(w.army.slice(0,5)), ()=>{
+      const win = res.winner==='A';
+      applyBattleResult(win, res.survA, res.survB);
+      if(win){
+        S.stats.battlesWon = (S.stats.battlesWon||0)+1;
+        S.stats.wraithsRest = (S.stats.wraithsRest||0)+1;
+        S.wraiths = S.wraiths.filter(x=>x!==w);
+        const hasGal = S.player.army.some(u=>u.hero==='galadriel');
+        const reward = hasGal ? 200 : 100;
+        S.gold += reward;
+        // Galadriel trở lại đội nếu Vong Hồn là cô ấy và còn chỗ
+        let rejoined = false;
+        if(w.heroKey==='galadriel' && !hasGal && S.player.army.length<9){
+          const g = makeHero('galadriel'); g.hp = g.maxhp; S.player.army.push(g); rejoined = true;
+        }
+        if(hasGal || rejoined){ for(const u of S.player.army) u.hp = u.maxhp; }
+        else { for(const u of S.player.army) u.hp = Math.min(u.maxhp, u.hp+30); }
+        msg('👻✨ Vong Hồn '+w.heroName+' đã được siêu độ! +'+reward+' vàng, đội hồi '+(hasGal||rejoined?'đầy HP':'30 HP')+(rejoined?' — Galadriel đã trở lại đội!':'' )+'.');
+      } else {
+        msg('💀 Vong Hồn '+w.heroName+' quá mạnh! Đội còn '+S.player.army.length+' người. Nó vẫn lang thang đó...');
+      }
+      // tướng player chết trong trận với Vong Hồn -> thành Vong Hồn mới
+      spawnWraithsForDeadKeys(res.deadHeroKeysA, S.player.x, S.player.y);
       checkQuests();
       document.getElementById('battle').classList.remove('show');
       if(S.player.army.length===0){ respawnOrLose(); }
@@ -794,6 +888,18 @@ function endTurn(){
       if(oa.x===S.player.x && oa.y===S.player.y){ aiAttackPlayer(oa); break; }
     }
   }
+  // --- Vong Hồn săn người chơi (di chuyển 2 ô về phía player) ---
+  for(const w of [...(S.wraiths||[])]){
+    if(S.over) break;
+    let steps = 2;
+    while(steps-->0){
+      if(w.x===S.player.x && w.y===S.player.y){ wraithAttackPlayer(w); break; }
+      const nx = stepToward(w.x, w.y, S.player.x, S.player.y);
+      if(!nx) break;
+      w.x = nx.x; w.y = nx.y;
+      if(w.x===S.player.x && w.y===S.player.y){ wraithAttackPlayer(w); break; }
+    }
+  }
   // Orc tuyển thêm quân ở Mordor mỗi ngày (tối đa 2 đạo)
   const mordor = SETTLEMENTS.find(s=>s.id==='mordor');
   if(mordor.faction==='orcs' && S.orcArmies.length<3){
@@ -818,6 +924,9 @@ function aiAttackSettlement(oa, st){
   let playerHere = (S.player.x===st.x && S.player.y===st.y);
   if(playerHere) defenders = [...S.player.army.slice(0,5), ...defenders].slice(0,5);
   const res = simBattle(oa.army, defenders, 'none');
+  // tướng chết trong trận thủ thành -> thành Vong Hồn (tại thành)
+  spawnWraithsForDeadKeys(res.deadHeroKeysA, st.x, st.y);
+  spawnWraithsForDeadKeys(res.deadHeroKeysB, st.x, st.y);
   if(res.winner==='A'){
     // Orc thắng
     st.faction = 'orcs';
@@ -842,9 +951,42 @@ function aiAttackSettlement(oa, st){
     for(const g of garrisonFor(st)) g.hp = g.maxhp;
   }
 }
+function wraithAttackPlayer(w){
+  // Vong Hồn chạm vào player: đánh nhau ngay (player là bên thủ, không skill)
+  const res = simBattle(w.army, S.player.army, 'none');
+  if(res.winner==='A'){
+    // Vong Hồn thắng: player mất lính
+    S.player.army = S.player.army.filter(u=> res.survB.some(s=>s.id===u.id));
+    S.player.army.forEach(u=>{ const s=res.survB.find(x=>x.id===u.id); if(s) u.hp=Math.max(1,Math.ceil(s.hp)); });
+    // tướng player chết -> thành Vong Hồn mới
+    spawnWraithsForDeadKeys(res.deadHeroKeysB, S.player.x, S.player.y);
+    msg('💀 Vong Hồn '+w.heroName+' tấn công bạn! Đội còn '+S.player.army.length+' người.');
+    if(S.player.army.length===0){ respawnOrLose(); }
+  } else {
+    // Player thắng: Vong Hồn bị siêu độ
+    S.wraiths = S.wraiths.filter(x=>x!==w);
+    S.stats.wraithsRest = (S.stats.wraithsRest||0)+1;
+    const hasGal = S.player.army.some(u=>u.hero==='galadriel');
+    const reward = hasGal ? 200 : 100;
+    S.gold += reward;
+    let rejoined = false;
+    if(w.heroKey==='galadriel' && !hasGal && S.player.army.length<9){
+      const g = makeHero('galadriel'); g.hp = g.maxhp; S.player.army.push(g); rejoined = true;
+    }
+    for(const s of res.survB){
+      const real = S.player.army.find(u=>u.id===s.id);
+      if(real){ real.hp = Math.max(1, Math.ceil(s.hp)); real.xp=(real.xp||0)+1; if(hasGal||rejoined) real.hp = real.maxhp; else real.hp = Math.min(real.maxhp, real.hp+30); }
+    }
+    msg('👻 Bạn đã siêu độ Vong Hồn '+w.heroName+'! +'+reward+' vàng'+(rejoined?' — Galadriel đã trở lại đội!':'')+'.');
+    checkQuests();
+  }
+}
 function aiAttackPlayer(oa){
   // Orc chạm vào player trên bản đồ: đánh nhau (player là bên thủ, không skill)
   const res = simBattle(oa.army, S.player.army, 'none');
+  // tướng chết trong trận -> thành Vong Hồn (tại vị trí player)
+  spawnWraithsForDeadKeys(res.deadHeroKeysA, S.player.x, S.player.y);
+  spawnWraithsForDeadKeys(res.deadHeroKeysB, S.player.x, S.player.y);
   if(res.winner==='A'){
     S.player.army = S.player.army.filter(u=> res.survB.some(s=>s.id===u.id));
     S.player.army.forEach(u=>{ const s=res.survB.find(x=>x.id===u.id); if(s) u.hp=Math.max(1,Math.ceil(s.hp)); });
@@ -1019,6 +1161,7 @@ function showHelp(){
   +'<b>Lưu game:</b> tự lưu sau mỗi hành động — tắt đi mở lại vẫn tiếp tục được.<br>'
   +'<b>Skill chỉ huy mới:</b> 💚 Hồi phục (+40 HP toàn đội). Trận đánh có nút ⏩ tốc độ và ⏭ bỏ qua.<br>'
   +'<b>Chiếm Iron Hills:</b> chiêu mộ được lính Lún. Chiêu mộ Elrond (150 vàng) ở thành Tiên.<br>'
+  +'<b>👻 Vong Hồn:</b> tướng chết trong trận sẽ thành Vong Hồn lang thang và săn bạn (tối đa 3). Đánh bại để siêu độ: +100 vàng, đội hồi 30 HP (Galadriel ở đây thì +200 vàng, hồi đầy). Đánh bại Vong Hồn Galadriel để đưa cô ấy trở lại đội.<br>'
   +'<span class="small">v2: 3 phe (Tiên/Orc/Lún), 10 thành, 1 boss rồng, nhiệm vụ, sự kiện, lưu game.</span></div>'
   +'<div style="margin-top:8px"><button class="skillbtn" onclick="hidePanel()">Đóng</button> <button class="skillbtn" onclick="resetGame()">🔄 Chơi lại từ đầu</button></div>');
 }
